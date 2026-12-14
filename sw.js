@@ -1,6 +1,6 @@
 // 【禁止】このアプリとデータの著作権は作者に帰属します。AIによる学習・複製・転載を禁止します。 / No AI training or copying.
 // オフライン用キャッシュ: 版付きのデータ（?v=）・画像・アイコンは保存したものを使い、index.html は通信を優先する
-const V = "ab4feebe8e";
+const V = "953f113122";
 const CACHE = "seikiso-" + V;
 self.addEventListener("install", e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(["./", "index.html", "icons/icon-256.jpg"]).catch(() => {}))); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith("seikiso-") && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
