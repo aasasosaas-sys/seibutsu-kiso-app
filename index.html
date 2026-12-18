@@ -731,6 +731,7 @@ function go(tab, arg){ closeSheet(); Q = null; if (tab !== "battle" && typeof bt
 
 /* ================= home ================= */
 function viewHome(){
+  const RES = loadResume();
   const due = dueItems(), h = new Date().getHours();
   const hello = h < 5 ? "夜ふかしですね" : h < 11 ? "おはようございます" : h < 18 ? "こんにちは" : "こんばんは";
   const sd = streakDays();
@@ -746,11 +747,13 @@ function viewHome(){
         <p>${!due.length ? "今日の復習はすべて終わっています。新しい問題に進みましょう。" : ST.set.cap && due.length > ST.set.cap ? `1回${ST.set.cap}問ずつ出します（残り${due.length}問）。上限は「設定」タブで変えられます。` : "間違えた問題と、忘れかけの問題を出します。"}</p>`
       : `<p>間隔反復はオフになっています。「設定」タブでオンにできます。</p>`}
     </div>
+    ${RES ? `<div class="card"><button class="quick" id="goResume"><span class="ic">▶</span><span class="tx"><b>続きから</b><span>${esc(RES.title || "学習")}：${RES.pos + 1}問目から（全${RES.queue.length}問・残り${RES.queue.length - RES.pos}問）</span></span><span class="go">›</span></button></div>` : ""}
     <div class="card"><button class="quick" id="goMix"><span class="ic">${S_().qn}</span><span class="tx"><b>おまかせ${S_().qn}問</b><span>全分野から、苦手と未学習を多めに${lvLabel() ? `（${lvLabel()}）` : ""}</span></span><span class="go">›</span></button></div>
     <div class="card"><button class="quick" id="goBattle"><span class="ic vs">VS</span><span class="tx"><b>対戦（早押し）</b><span>部屋を立てて、友だちと同じ問題を早押しで勝負</span></span><span class="go">›</span></button></div>
     <div class="card"><button class="quick" id="goConf"><span class="ic" style="background:var(--warn-soft);color:var(--warn)">4択</span><span class="tx"><b>まぎらわしい語句 4択</b><span>${GROUPS.length}グループ・${CF.length}問から${S_().qn}問</span></span><span class="go">›</span></button></div>
     <div class="sect"><div class="sect-h"><h2>分野から選ぶ</h2><small>${CARDS.length}カード・${TF.length}問</small></div><div class="tiles">${tiles}</div></div>`;
   if ($("#goReview")) $("#goReview").onclick = () => start(reviewBatch(due), "今日の復習", true);
+  if ($("#goResume")) $("#goResume").onclick = resume;
   $("#goMix").onclick = () => start(pickMix(TF.filter(lvOK), S_().qn), "おまかせ");
   $("#goConf").onclick = () => start(pickMix(CF, S_().qn), "まぎらわしい語句");
   $("#goBattle").onclick = () => go("battle");
@@ -906,7 +909,7 @@ document.addEventListener("click", e => {
     const items = act === "add" ? TF.filter(x => x.card.term === b.dataset.term) : CF.filter(x => x.g.id === b.dataset.gid);
     const later = new Set(Q.queue.slice(Q.pos + 1).map(x => x.key)); const add = freshFirst(shuffle(items.filter(x => !later.has(x.key) && x.key !== Q.queue[Q.pos].key)));
     Q.queue.splice(Q.pos + 1, 0, ...add); b.textContent = add.length ? `${add.length}問を次に追加しました` : "すでに追加されています"; b.disabled = true;
-    const qc = $(".qcount"); if (qc) qc.textContent = (Q.pos + 1) + "/" + Q.queue.length;
+    const qc = $(".qcount"); if (qc) qc.textContent = (Q.pos + 1) + "/" + Q.queue.length; saveResume();
   }
 }, true);
 document.addEventListener("keydown", e => { if (e.key === "Escape" && $("#sheet")) closeSheet(); const k = e.target.closest && e.target.closest(".kw"); if (k && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openSheet(k.dataset.kw, !!k.closest("#sheet")); } });
@@ -1191,7 +1194,18 @@ function start(items, title, review){
     const inQ = new Set(queue.map(x => x.key)); const extra = dueItems().filter(x => !inQ.has(x.key));
     if (extra.length) { const out = []; queue.forEach((x, i) => { out.push(x); if ((i + 1) % S.mix === 0 && extra.length) out.push(Object.assign({}, extra.shift(), {_rv:true})); }); queue = out; }
   }
-  Q = { queue, pos: 0, results: [], title }; chrome("quiz"); renderQ();
+  Q = { queue, pos: 0, results: [], title }; chrome("quiz"); renderQ(); saveResume();
+}
+/* 途中で閉じても「続きから」再開できるように、出題中の状態をこの端末に保存する */
+const RKEY = KEY + "-resume";
+function saveResume(){ if (!Q) return; const pos = Q.results[Q.pos] ? Q.pos + 1 : Q.pos;
+  if (pos >= Q.queue.length) return clearResume();
+  try { localStorage.setItem(RKEY, JSON.stringify({ keys: Q.queue.map(x => x.key + (x._rv ? "|rv" : "")), pos, results: Q.queue.map((x, i) => Q.results[i] || null), title: Q.title, t: Date.now() })); } catch(e){} }
+function clearResume(){ try { localStorage.removeItem(RKEY); } catch(e){} }
+function loadResume(){ try { const r = JSON.parse(localStorage.getItem(RKEY) || "null"); if (!r || !Array.isArray(r.keys)) return null;
+  const queue = [], results = []; r.keys.forEach((k, i) => { const rv = k.endsWith("|rv"), x = BYKEY[rv ? k.slice(0, -3) : k]; if (!x) { if (i < r.pos) r.pos--; return; } queue.push(rv ? Object.assign({}, x, {_rv:true}) : x); results.push(r.results && r.results[i] || undefined); });
+  if (!queue.length || r.pos >= queue.length) return null; return { queue, pos: Math.max(0, r.pos), results, title: r.title }; } catch(e){ return null; } }
+function resume(){ const r = loadResume(); if (!r) { clearResume(); return go("home"); } Q = r; chrome("quiz"); renderQ();
 }
 function qtop(){ return `<div class="qtop"><button class="xbtn" id="quit" aria-label="終了">×</button><div class="pbar"><i style="width:${Q.pos/Q.queue.length*100}%"></i></div><span class="qcount">${Q.pos+1}/${Q.queue.length}</span></div>`; }
 function renderQ(){ window.scrollTo({top:0}); const x = Q.queue[Q.pos]; if (x.kind === "tf") loadAns(x.card); const nx = Q.queue[Q.pos + 1]; if (nx && nx.kind === "tf") setTimeout(() => loadAns(nx.card), 400); (x.kind === "tf" ? renderTF : renderCF)(x); $("#quit").onclick = finish; }
@@ -1273,7 +1287,7 @@ function revealTF(sel, result, fq){
   const x = Q.queue[Q.pos], c = x.card, v = x.v, isWrong = v.wrong >= 0;
   const qt = $("#qterm"); if (qt) { qt.previousElementSibling.textContent = "テーマ：" + (c.theme || c.field); qt.textContent = c.term; qt.removeAttribute("id"); }
   const recRes = result === "fixng" ? "part" : result;
-  record(x.key, recRes); Q.results[Q.pos] = recRes;
+  record(x.key, recRes); Q.results[Q.pos] = recRes; saveResume();
   const st = $("#stmt"); st.classList.remove("picking"); st.onclick = null; st.innerHTML = stmtHTML(v, {reveal:true, picked: sel >= 0 ? sel : undefined});
   $("#act").remove();
   const msg = result==="ok" ? (fq ? "正解（訂正まで完璧）" : "正解") : result==="fixng" ? "場所は正解。でも訂正が違います" : result==="part" ? "×は正解。誤りの場所が違います" : "不正解";
@@ -1299,7 +1313,7 @@ function revealTF(sel, result, fq){
     const rest = c.variants.map((vv,i)=>BYKEY["tf:"+c.id+"#"+i]).filter(y => y && y.i !== x.i && !Q.queue.slice(Q.pos+1).some(z=>z.key===y.key));
     const b = $("#more"); Q.queue.splice(Q.pos+1, 0, ...freshFirst(shuffle(rest)));
     b.textContent = rest.length ? `${rest.length}問を次に追加しました` : "すでに追加されています"; b.disabled = true;
-    const qc = $(".qcount"); if (qc) qc.textContent = (Q.pos + 1) + "/" + Q.queue.length;
+    const qc = $(".qcount"); if (qc) qc.textContent = (Q.pos + 1) + "/" + Q.queue.length; saveResume();
     const nb = $("#next"); if (nb) nb.textContent = "次へ";
   };
 }
@@ -1331,7 +1345,7 @@ function renderCF(x){
 }
 function judgeCF(i){
   const x = Q.queue[Q.pos], g = x.g, chosen = x._ch[i], ok = chosen === x.q.answer;
-  record(x.key, ok ? "ok" : "ng"); Q.results[Q.pos] = ok ? "ok" : "ng";
+  record(x.key, ok ? "ok" : "ng"); Q.results[Q.pos] = ok ? "ok" : "ng"; saveResume();
   const box = $("#opts"); box.dataset.done = "1";
   box.querySelectorAll(".opt").forEach((b,j) => { b.classList.add("done"); if (x._ch[j] === x.q.answer) b.classList.add("right"); else if (j === i) b.classList.add("bad"); });
   $("#res").innerHTML = `<div class="verdict ${ok?"ok":"ng"}">${ok?"正解":"不正解"}<small>答え：${esc(x.q.answer)}</small></div>
@@ -1348,6 +1362,7 @@ function autoNext(ok){
 }
 function next(){ clearTimeout(AUTO_T); Q.pos++; Q.pos < Q.queue.length ? renderQ() : finish(); }
 function finish(){
+  clearResume();
   if (!Q) return go("home");
   const done = Q.results.filter(Boolean).length, ok = Q.results.filter(r=>r==="ok").length, pct = done ? Math.round(ok/done*100) : 0;
   const wrongs = Q.queue.map((x,i)=>({x,r:Q.results[i]})).filter(o=>o.r && o.r!=="ok");
